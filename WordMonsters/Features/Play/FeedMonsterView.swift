@@ -19,7 +19,7 @@ struct FeedMonsterView: View {
 
     var body: some View {
         if let context {
-            PlayShell(family: context.family, starsFilled: context.starsFilled) { size in
+            PlayShell(family: context.family, starsFilled: context.starsFilled, starsTotal: context.starsTotal) { size in
                 let w = size.width
                 let h = size.height
                 let compact = WMLayout.isPhone || h < 480

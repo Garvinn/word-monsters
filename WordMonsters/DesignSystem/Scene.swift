@@ -324,18 +324,37 @@ struct PlayTopBar: View {
             }
             Spacer()
             if starsTotal > 0 {
-                HStack(spacing: compact ? 3 : 6) {
-                    ForEach(0..<min(starsTotal, compact ? 8 : 20), id: \.self) { index in
+                if compact && starsTotal > 8 {
+                    // 小屏词数较多时不再用“8 颗星 +N”截断显示，直接显示清晰的数量进度，避免误读。
+                    HStack(spacing: 4) {
                         Image(systemName: "star.fill")
-                            .font(.system(size: compact ? 17 : 26))
-                            .foregroundStyle(index < starsFilled ? WMColor.gold : WMColor.outline.opacity(0.85))
-                            .shadow(color: index < starsFilled ? WMColor.orange.base.opacity(0.35) : .clear, radius: 3, y: 2)
+                            .font(.system(size: 18))
+                            .foregroundStyle(WMColor.gold)
+                            .shadow(color: WMColor.orange.base.opacity(0.35), radius: 3, y: 2)
+                        Text("\(min(starsFilled, starsTotal))/\(starsTotal)")
+                            .font(WMFont.rounded(15, weight: .heavy))
+                            .foregroundStyle(WMColor.ink)
                     }
-                    if starsTotal > 8, compact {
-                        Text("+\(starsTotal - 8)")
-                            .font(WMFont.rounded(12, weight: .bold))
-                            .foregroundStyle(WMColor.inkSecondary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    .background(WMColor.paper.opacity(0.9), in: Capsule())
+                    .overlay(Capsule().strokeBorder(WMColor.orange.base.opacity(0.35), lineWidth: 1.5))
+                    .accessibilityLabel(Text("已学 \(min(starsFilled, starsTotal)) 个，共 \(starsTotal) 个单词"))
+                } else {
+                    HStack(spacing: compact ? 3 : 6) {
+                        ForEach(0..<min(starsTotal, 20), id: \.self) { index in
+                            Image(systemName: "star.fill")
+                                .font(.system(size: compact ? 17 : 26))
+                                .foregroundStyle(index < starsFilled ? WMColor.gold : WMColor.outline.opacity(0.85))
+                                .shadow(color: index < starsFilled ? WMColor.orange.base.opacity(0.35) : .clear, radius: 3, y: 2)
+                        }
+                        if starsTotal > 20 {
+                            Text("+\(starsTotal - 20)")
+                                .font(WMFont.rounded(compact ? 12 : 16, weight: .bold))
+                                .foregroundStyle(WMColor.inkSecondary)
+                        }
                     }
+                    .accessibilityLabel(Text("已学 \(min(starsFilled, starsTotal)) 个，共 \(starsTotal) 个单词"))
                 }
             }
             Spacer()

@@ -17,19 +17,19 @@ struct LookAndListenView: View {
 
     var body: some View {
         if let context {
-            PlayShell(family: context.family, starsFilled: context.starsFilled) { size in
+            PlayShell(family: context.family, starsFilled: context.starsFilled, starsTotal: context.starsTotal) { size in
                 let w = size.width
                 let h = size.height
                 let compact = WMLayout.isPhone || h < 480
                 ZStack {
                     HStack(alignment: .center, spacing: compact ? 12 : 24) {
                         // 左侧：标题 + 舞台 + 播放控制
-                        VStack(alignment: .leading, spacing: compact ? 6 : 12) {
+                        VStack(alignment: .leading, spacing: compact ? 11 : 14) {
                             PlayHeading(title: "听一听", subtitle: "点蓝色小喇叭可以多听几遍。",
-                                        width: min(w * (compact ? 0.44 : 0.52), compact ? 360 : 560),
+                                        width: min(w * (compact ? 0.44 : 0.52), compact ? 375 : 560),
                                         compact: compact)
-                            TheaterStage(width: compact ? min(360, w * 0.39) : min(510, w * 0.46),
-                                         height: compact ? min(h * 0.42, 152) : min(430, h * 0.56)) {
+                            TheaterStage(width: compact ? min(350, w * 0.385) : min(510, w * 0.46),
+                                         height: compact ? min(h * 0.40, 142) : min(430, h * 0.56)) {
                                 WordVisual(word: context.word, size: compact ? min(104, h * 0.27) : min(210, h * 0.29))
                                     .floating(amplitude: 5, duration: 2.2)
                             }

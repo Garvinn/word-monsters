@@ -5,6 +5,8 @@ struct HomeMapView: View {
     @Environment(AppRouter.self) private var router
     @State private var showBreak = false
     @State private var lockedShakeID: String?
+    @State private var stationPage: Int? = 0
+    @State private var swipeHintVisible = true
 
     var body: some View {
         GeometryReader { proxy in
@@ -14,11 +16,9 @@ struct HomeMapView: View {
             ZStack {
                 SceneBackground().ignoresSafeArea()
 
-                // 草地装饰
-                MeadowFlower(color: WMColor.blossomPink, scale: 1.15).position(x: w * 0.06, y: h * 0.86)
-                MeadowFlower(color: WMColor.blossomYellow, scale: 0.95).position(x: w * 0.16, y: h * 0.92)
-                MeadowFlower(color: WMColor.blossomPink, scale: 0.9).position(x: w * 0.73, y: h * 0.92)
-                MeadowFlower(color: WMColor.blossomYellow, scale: 1.05).position(x: w * 0.95, y: h * 0.84)
+                // 草地装饰（弱化，避免分散孩子注意力）
+                MeadowFlower(color: WMColor.blossomPink, scale: 0.85).opacity(0.55).position(x: w * 0.16, y: h * 0.92)
+                MeadowFlower(color: WMColor.blossomYellow, scale: 0.8).opacity(0.55).position(x: w * 0.73, y: h * 0.92)
                 Image(systemName: "tree.fill")
                     .font(.system(size: 78))
                     .foregroundStyle(WMColor.leafGreen)
@@ -35,8 +35,8 @@ struct HomeMapView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
                 stationArea(w: w, h: h)
-                    .frame(width: w, height: h * (compact ? 0.35 : 0.34))
-                    .position(x: w * 0.5, y: h * (compact ? 0.46 : 0.46))
+                    .frame(width: w, height: h * (compact ? 0.44 : 0.58))
+                    .position(x: w * 0.5, y: h * (compact ? 0.45 : 0.47))
 
                 bottomCards
                     .padding(.horizontal, compact ? 14 : 28)
@@ -89,40 +89,136 @@ struct HomeMapView: View {
     private func stationArea(w: CGFloat, h: CGFloat) -> some View {
         let families = state.pack.families
         let compact = WMLayout.isPhone
-        let stationWidth: CGFloat = compact ? 174 : 232
-        let contentWidth = max(w, CGFloat(families.count) * stationWidth + 44)
-        let statHeight = h * (compact ? 0.34 : 0.34)
-        return ScrollView(.horizontal, showsIndicators: false) {
-            ZStack(alignment: .bottom) {
-                DottedTrail()
-                    .stroke(WMColor.creamCard, style: StrokeStyle(lineWidth: 17, lineCap: .round, dash: [0.1, 30]))
-                    .frame(width: max(0, contentWidth - 80), height: h * (compact ? 0.20 : 0.24))
-                    .offset(y: -h * (compact ? 0.035 : 0.045))
-                    .shadow(color: Color.black.opacity(0.08), radius: 3, y: 2)
-
-                HStack(alignment: .bottom, spacing: 0) {
-                    ForEach(Array(families.enumerated()), id: \.element.id) { index, family in
-                        HomeStationView(
-                            family: family,
-                            index: index,
-                            isUnlocked: state.isFamilyUnlocked(family),
-                            isCompleted: state.isFamilyCompleted(family),
-                            isShaking: lockedShakeID == family.id,
-                            compact: compact
-                        ) {
-                            select(family)
+        let pageSize = compact ? 3 : 8
+        let pageWidth = compact ? max(240, w - 76) : max(600, w - 136)
+        let contentHeight: CGFloat = compact ? min(h * 0.35, 142) : min(h * 0.47, 480)
+        let pages: [[WordFamily]] = stride(from: 0, to: families.count, by: pageSize).map {
+            Array(families[$0..<min($0 + pageSize, families.count)])
+        }
+        let current = stationPage ?? 0
+        let cols = Array(repeating: GridItem(.flexible(), spacing: compact ? 0 : 6, alignment: .center), count: 4)
+        return VStack(spacing: compact ? 2 : 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .center, spacing: compact ? 20 : 34) {
+                    ForEach(Array(pages.enumerated()), id: \.offset) { pageIndex, list in
+                        Group {
+                            if compact {
+                                HStack(alignment: .center, spacing: 0) {
+                                    ForEach(list) { family in
+                                        stationItem(family, compact: true, large: false)
+                                            .frame(width: pageWidth / 3)
+                                    }
+                                }
+                            } else {
+                                LazyVGrid(columns: cols, spacing: 8) {
+                                    ForEach(list) { family in
+                                        stationItem(family, compact: false, large: true)
+                                            .frame(maxWidth: .infinity)
+                                    }
+                                }
+                            }
                         }
-                        .frame(width: stationWidth)
-                        .offset(y: index.isMultiple(of: 2) ? (compact ? -4 : -10) : (compact ? 4 : 8))
+                        .frame(width: pageWidth, height: contentHeight, alignment: .center)
+                        .id(pageIndex)
                     }
                 }
-                .padding(.horizontal, 22)
-                .frame(width: contentWidth, height: statHeight, alignment: .bottom)
+                .scrollTargetLayout()
             }
-            .frame(width: contentWidth, height: statHeight)
+            .contentMargins(.horizontal, compact ? 22 : 40, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $stationPage)
+            .frame(height: contentHeight)
+
+            if pages.count > 1 {
+                ZStack {
+                    HStack(spacing: compact ? 8 : 10) {
+                        if !compact {
+                            pageArrow(direction: -1, disabled: current <= 0, count: pages.count)
+                        }
+                        HStack(spacing: compact ? 6 : 8) {
+                            ForEach(0..<pages.count, id: \.self) { index in
+                                Button {
+                                    SoundFX.play(SoundFX.tap)
+                                    withAnimation(.easeInOut(duration: 0.28)) {
+                                        stationPage = index
+                                    }
+                                } label: {
+                                    Capsule()
+                                        .fill(index == current ? WMColor.orange.base : WMColor.paper.opacity(0.75))
+                                        .frame(width: index == current ? (compact ? 20 : 26) : (compact ? 8 : 10),
+                                               height: compact ? 8 : 10)
+                                        .overlay(Capsule().strokeBorder(WMColor.orange.base.opacity(0.45), lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(Text("第 \(index + 1) 页主题"))
+                            }
+                        }
+                        if !compact {
+                            pageArrow(direction: 1, disabled: current >= pages.count - 1, count: pages.count)
+                        }
+                    }
+                    if compact {
+                        HStack {
+                            Spacer()
+                            if current == 0 && swipeHintVisible {
+                                HStack(spacing: 4) {
+                                    Text("滑动查看更多")
+                                        .font(WMFont.rounded(12, weight: .heavy))
+                                    Image(systemName: "arrow.right")
+                                        .font(.system(size: 11, weight: .heavy))
+                                }
+                                .foregroundStyle(WMColor.orange.base)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 3)
+                                .background(WMColor.paper.opacity(0.88), in: Capsule())
+                                .overlay(Capsule().strokeBorder(WMColor.orange.base.opacity(0.35), lineWidth: 1))
+                                .transition(.opacity)
+                            }
+                        }
+                        .padding(.trailing, 10)
+                    }
+                }
+                .frame(height: compact ? 20 : 30)
+                .onChange(of: stationPage) { _, newValue in
+                    if (newValue ?? 0) > 0 {
+                        withAnimation(.easeOut(duration: 0.2)) { swipeHintVisible = false }
+                    }
+                }
+            }
         }
-        .frame(width: w, height: statHeight)
-        .scrollClipDisabled(false)
+    }
+
+    private func stationItem(_ family: WordFamily, compact: Bool, large: Bool) -> some View {
+        HomeStationView(
+            family: family,
+            index: state.pack.families.firstIndex(where: { $0.id == family.id }) ?? 0,
+            isUnlocked: state.isFamilyUnlocked(family),
+            isCompleted: state.isFamilyCompleted(family),
+            isShaking: lockedShakeID == family.id,
+            compact: compact,
+            large: large
+        ) {
+            select(family)
+        }
+    }
+
+    private func pageArrow(direction: Int, disabled: Bool, count: Int) -> some View {
+        Button {
+            guard !disabled else { return }
+            SoundFX.play(SoundFX.tap)
+            let next = min(count - 1, max(0, (stationPage ?? 0) + direction))
+            withAnimation(.easeInOut(duration: 0.28)) { stationPage = next }
+        } label: {
+            Image(systemName: direction < 0 ? "chevron.left" : "chevron.right")
+                .font(.system(size: 14, weight: .heavy))
+                .foregroundStyle(disabled ? WMColor.inkTertiary.opacity(0.5) : WMColor.orange.base)
+                .frame(width: 28, height: 28)
+                .background(WMColor.paper.opacity(disabled ? 0.55 : 0.92), in: Circle())
+                .overlay(Circle().strokeBorder(WMColor.orange.base.opacity(disabled ? 0.15 : 0.4), lineWidth: 1.5))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .accessibilityLabel(Text(direction < 0 ? "上一页主题" : "下一页主题"))
     }
 
     private var bottomCards: some View {
@@ -249,6 +345,7 @@ struct HomeStationView: View {
     let isCompleted: Bool
     let isShaking: Bool
     var compact = false
+    var large = false
     let action: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -274,12 +371,13 @@ struct HomeStationView: View {
     }
 
     private var monster: some View {
-        MonsterAvatar(code: family.monsterImage, isLocked: !isUnlocked)
-            .frame(width: compact ? 92 : 128, height: compact ? 92 : 128)
+        let size: CGFloat = compact ? 92 : (large ? 140 : 128)
+        return MonsterAvatar(code: family.monsterImage, isLocked: !isUnlocked)
+            .frame(width: size, height: size)
             .overlay(alignment: .bottom) {
                 Ellipse()
                     .fill(Color.black.opacity(0.12))
-                    .frame(width: compact ? 58 : 78, height: compact ? 10 : 14)
+                    .frame(width: compact ? 58 : (large ? 86 : 78), height: compact ? 10 : 14)
                     .offset(y: 2)
                     .zIndex(-1)
             }
@@ -308,21 +406,21 @@ struct HomeStationView: View {
                         }
                         VStack(spacing: -2) {
                             Text(family.tag)
-                                .font(WMFont.rounded(compact ? 19 : 27, weight: .heavy))
+                                .font(WMFont.rounded(compact ? 19 : (large ? 33 : 27), weight: .heavy))
                                 .minimumScaleFactor(0.45)
                                 .lineLimit(1)
                             if !family.titleCN.isEmpty {
                                 Text(family.title)
-                                    .font(WMFont.rounded(compact ? 9 : 12, weight: .bold))
+                                    .font(WMFont.rounded(compact ? 9 : (large ? 15 : 12), weight: .bold))
                                     .opacity(0.88)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.6)
                             }
                         }
-                        .frame(maxWidth: compact ? 74 : 104)
+                        .frame(maxWidth: compact ? 74 : (large ? 128 : 104))
                         if isCompleted {
                             Image(systemName: "checkmark.seal.fill")
-                                .font(.system(size: 17, weight: .bold))
+                                .font(.system(size: large ? 21 : 17, weight: .bold))
                                 .foregroundStyle(WMColor.gold)
                         }
                     }
@@ -330,11 +428,11 @@ struct HomeStationView: View {
                     .foregroundStyle(isUnlocked ? .white : WMColor.inkSecondary)
                     .shadow(color: isUnlocked ? WMColor.woodDark.opacity(0.45) : .clear, radius: 0, x: 0, y: 2)
                 }
-                .frame(width: compact ? 102 : 140, height: compact ? 60 : 82)
+                .frame(width: compact ? 102 : (large ? 170 : 140), height: compact ? 60 : (large ? 102 : 82))
                 // 木桩
                 RoundedRectangle(cornerRadius: 6)
                     .fill(LinearGradient(colors: [WMColor.woodLight, WMColor.woodDark], startPoint: .leading, endPoint: .trailing))
-                    .frame(width: compact ? 14 : 20, height: compact ? 42 : 58)
+                    .frame(width: compact ? 14 : (large ? 24 : 20), height: compact ? 42 : (large ? 70 : 58))
                     .zIndex(-1)
             }
         }
@@ -432,16 +530,22 @@ struct FamilyWordsView: View {
                 let columns = Array(repeating: GridItem(.flexible(), spacing: compact ? 8 : 14), count: columnCount)
                 ZStack {
                     VStack(alignment: .leading, spacing: compact ? 4 : 10) {
-                        HStack(alignment: .center, spacing: compact ? 10 : 18) {
-                            PlayHeading(title: "\(family.titleCN) · \(family.title)",
-                                        subtitle: "已学 \(learnedCount(family))/\(family.words.count) · 已掌握 \(masteredCount(family))/\(family.words.count)",
-                                        width: min(w * (compact ? 0.48 : 0.46), compact ? 420 : 560),
-                                        compact: compact)
-                            Spacer()
-                            progressBadge(family, compact: compact)
+                        if compact {
+                            compactHeader(family)
+                                .padding(.horizontal, 14)
+                                .padding(.top, 2)
+                        } else {
+                            HStack(alignment: .center, spacing: 18) {
+                                PlayHeading(title: "\(family.titleCN) · \(family.title)",
+                                            subtitle: "已学 \(learnedCount(family))/\(family.words.count) · 已掌握 \(masteredCount(family))/\(family.words.count)",
+                                            width: min(w * 0.46, 560),
+                                            compact: false)
+                                Spacer()
+                                progressBadge(family, compact: false)
+                            }
+                            .padding(.horizontal, 34)
+                            .padding(.top, 4)
                         }
-                        .padding(.horizontal, compact ? 14 : 34)
-                        .padding(.top, compact ? 2 : 4)
 
                         ScrollView {
                             LazyVGrid(columns: columns, spacing: compact ? 8 : 14) {
@@ -465,6 +569,18 @@ struct FamilyWordsView: View {
 
                         let target = resumeTarget(family)
                         HStack(spacing: compact ? 8 : 12) {
+                            if compact && family.words.count > 8 {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "arrow.down.circle.fill")
+                                        .font(.system(size: 14, weight: .bold))
+                                    Text("共 \(family.words.count) 个 · 下滑查看更多")
+                                        .font(WMFont.rounded(12, weight: .heavy))
+                                }
+                                .foregroundStyle(WMColor.orange.base)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(WMColor.paper.opacity(0.85), in: Capsule())
+                            }
                             Spacer()
                             Text("继续：\(target.word.spelling)")
                                 .font(WMFont.rounded(compact ? 13 : 16, weight: .heavy))
@@ -504,6 +620,40 @@ struct FamilyWordsView: View {
         } else {
             Text("找不到这个主题")
         }
+    }
+
+    private func compactHeader(_ family: WordFamily) -> some View {
+        let learned = learnedCount(family)
+        let total = max(1, family.words.count)
+        let ratio = min(1, max(0, Double(learned) / Double(total)))
+        return HStack(spacing: 10) {
+            Text("\(family.titleCN) · \(family.title)")
+                .font(WMFont.rounded(22, weight: .heavy))
+                .foregroundStyle(WMColor.orange.base)
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+            Spacer(minLength: 6)
+            VStack(alignment: .trailing, spacing: 3) {
+                Text("已学 \(learned)/\(family.words.count) · 已掌握 \(masteredCount(family))/\(family.words.count)")
+                    .font(WMFont.rounded(12, weight: .heavy))
+                    .foregroundStyle(WMColor.inkSecondary)
+                    .lineLimit(1)
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(WMColor.paperMuted)
+                        Capsule().fill(WMColor.green.base)
+                            .frame(width: max(7, geo.size.width * ratio))
+                    }
+                }
+                .frame(width: 138, height: 8)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(WMColor.paper.opacity(0.9), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .strokeBorder(WMColor.orange.base.opacity(0.3), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+        .shadow(color: .black.opacity(0.06), radius: 4, y: 2)
     }
 
     private func progressBadge(_ family: WordFamily, compact: Bool) -> some View {

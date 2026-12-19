@@ -44,7 +44,7 @@ struct PlayHeading: View {
                 .foregroundStyle(WMColor.orange.base)
                 .shadow(color: .white.opacity(0.7), radius: 0, x: 0, y: 2)
             Text(subtitle)
-                .font(WMFont.rounded(compact ? 13 : 16, weight: .semibold))
+                .font(WMFont.rounded(compact ? 15 : 17, weight: .semibold))
                 .foregroundStyle(WMColor.ink.opacity(0.85))
         }
         .padding(.horizontal, compact ? 14 : 20)
@@ -76,6 +76,7 @@ struct PlayWordContext {
     let family: WordFamily
     let word: Word
     let index: Int
+    let learnedCount: Int
 
     init?(state: AppState, familyID: String, wordID: String) {
         guard let family = state.pack.family(id: familyID),
@@ -83,9 +84,12 @@ struct PlayWordContext {
         self.family = family
         self.word = family.words[index]
         self.index = index
+        self.learnedCount = family.words.filter { (state.progress[$0.id]?.status ?? 0) >= 1 }.count
     }
 
-    var starsFilled: Int { min(index + 1, family.words.count) }
+    /// 统一规则：1 个单词 = 1 颗星，已学过的单词点亮对应星星。
+    var starsFilled: Int { min(learnedCount, family.words.count) }
+    var starsTotal: Int { family.words.count }
     var nextWord: Word? {
         let next = index + 1
         return next < family.words.count ? family.words[next] : nil

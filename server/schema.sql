@@ -248,7 +248,7 @@ INSERT INTO word_family (id, code, title_en, title_cn, monster_id, sort_order, i
   (12, 'shapes', 'Shapes', '形状', 12, 12, 1),
   (13, 'nature', 'Nature', '自然', 13, 13, 1),
   (14, 'actions', 'Actions', '动作', 14, 14, 1),
-  (15, 'adjectives', 'Words', '形容词', 15, 15, 1),
+  (15, 'adjectives', 'Adjectives', '形容词', 15, 15, 1),
   (16, 'politeness', 'Politeness', '礼貌用语', 16, 16, 1);
 INSERT INTO word (family_id, spelling, phonetic, meaning_cn, image_url, audio_url, difficulty, sort_order, is_published) VALUES
   (1, 'baby', '', '宝宝', '/v1/word-image/01_family/baby.jpg', '', 1, 1, 1),
