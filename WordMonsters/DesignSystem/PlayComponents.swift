@@ -171,8 +171,9 @@ public struct MonsterAvatar: View {
         Image("monster_\(code)", bundle: .main)
             .resizable()
             .scaledToFit()
-            .saturation(isLocked ? 0 : 1)
-            .opacity(isLocked ? 0.55 : 1)
+            // 未解锁使用淡色剪影而不是纯灰，保留一点原本的颜色让图鉴更有活力。
+            .saturation(isLocked ? 0.25 : 1)
+            .opacity(isLocked ? 0.58 : 1)
             .accessibilityHidden(isLocked)
     }
 }
