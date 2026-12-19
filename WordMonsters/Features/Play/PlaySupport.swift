@@ -6,7 +6,9 @@ struct PlayShell<Content: View>: View {
     let family: WordFamily?
     let starsFilled: Int
     var starsTotal: Int = 3
+    var showPause: Bool = false
     @ViewBuilder let content: (CGSize) -> Content
+    @State private var showPauseDialog = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -19,13 +21,74 @@ struct PlayShell<Content: View>: View {
                         familyTag: family?.tag,
                         starsTotal: starsTotal,
                         starsFilled: starsFilled,
+                        showPause: showPause,
                         compact: compact,
                         onHome: { router.openHome() },
-                        onLock: { router.requestGate(then: .parent) }
+                        onLock: { router.requestGate(then: .parent) },
+                        onPause: {
+                            SoundFX.play(SoundFX.tap)
+                            Haptic.tap()
+                            withAnimation(.easeOut(duration: 0.18)) { showPauseDialog = true }
+                        }
                     )
                     content(size)
                 }
+                if showPauseDialog {
+                    PauseConfirmView(compact: compact) {
+                        withAnimation(.easeOut(duration: 0.18)) { showPauseDialog = false }
+                    } onRest: {
+                        withAnimation(.easeOut(duration: 0.18)) { showPauseDialog = false }
+                        SpeechPlayer.shared.stop()
+                        if let family {
+                            router.backToFamily(family.id)
+                        } else {
+                            router.openHome()
+                        }
+                    }
+                    .transition(.opacity)
+                    .zIndex(20)
+                }
             }
+        }
+    }
+}
+
+/// 学习中途的暂停确认弹窗：进度会在各步骤入口实时保存。
+struct PauseConfirmView: View {
+    var compact = false
+    let onContinue: () -> Void
+    let onRest: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.38).ignoresSafeArea()
+            VStack(spacing: compact ? 8 : 14) {
+                MonsterAvatar(code: "teal")
+                    .frame(width: compact ? 62 : 96, height: compact ? 62 : 96)
+                    .floating(amplitude: 4, duration: 2.0)
+                Text("要休息一下吗？")
+                    .font(WMFont.rounded(compact ? 23 : 30, weight: .heavy))
+                    .foregroundStyle(WMColor.orange.base)
+                Text("进度会保存哦。")
+                    .font(WMFont.rounded(compact ? 15 : 19, weight: .semibold))
+                    .foregroundStyle(WMColor.inkSecondary)
+                HStack(spacing: compact ? 10 : 16) {
+                    KidButton(title: "继续学习", icon: "play.fill", palette: WMColor.green,
+                              width: compact ? 140 : 180, height: compact ? 44 : 58,
+                              action: onContinue)
+                    KidButton(title: "先休息", icon: "pause.fill", palette: WMColor.orange,
+                              width: compact ? 140 : 180, height: compact ? 44 : 58,
+                              action: onRest)
+                }
+                .padding(.top, compact ? 2 : 6)
+            }
+            .padding(compact ? 16 : 30)
+            .frame(maxWidth: 440)
+            .background(WMColor.paper, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 25, style: .continuous)
+                .strokeBorder(WMColor.orange.base.opacity(0.35), style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
+                .padding(5))
+            .shadow(color: .black.opacity(0.24), radius: 18, y: 9)
         }
     }
 }

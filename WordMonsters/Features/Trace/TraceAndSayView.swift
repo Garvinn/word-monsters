@@ -17,7 +17,7 @@ struct TraceAndSayView: View {
 
     var body: some View {
         if let context {
-            PlayShell(family: context.family, starsFilled: context.starsFilled, starsTotal: context.starsTotal) { size in
+            PlayShell(family: context.family, starsFilled: context.starsFilled, starsTotal: context.starsTotal, showPause: true) { size in
                 let w = size.width
                 let h = size.height
                 let compact = WMLayout.isPhone || h < 480
@@ -213,15 +213,20 @@ struct TraceAndSayView: View {
 }
 
 
-/// 读一读：听标准发音，然后按住麦克风大声跟读。
+/// 读一读 + 喂一喂（合并）：听标准发音，大声读给小怪兽听，读完小怪兽吃掉并打勾奖励。
 struct ReadAloudView: View {
     let familyID: String
     let wordID: String
 
     @Environment(AppState.self) private var state
     @Environment(AppRouter.self) private var router
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var recorder = AudioRecorder()
     @State private var didSpeak = false
+    @State private var fed = false
+    @State private var eatBounce = false
+    @State private var checkPop = false
+    @State private var showConfetti = false
 
     private var context: PlayWordContext? {
         PlayWordContext(state: state, familyID: familyID, wordID: wordID)
@@ -229,16 +234,18 @@ struct ReadAloudView: View {
 
     var body: some View {
         if let context {
-            PlayShell(family: context.family, starsFilled: context.starsFilled, starsTotal: context.starsTotal) { size in
+            PlayShell(family: context.family, starsFilled: context.starsFilled, starsTotal: context.starsTotal, showPause: true) { size in
                 let w = size.width
                 let h = size.height
                 let compact = WMLayout.isPhone || h < 480
                 let controlSize: CGFloat = compact ? 54 : 76
                 let labelWidth: CGFloat = compact ? 82 : 104
+                let monsterSize: CGFloat = compact ? min(w * 0.16, 126) : min(w * 0.24, 280)
                 ZStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        PlayHeading(title: "读一读", subtitle: "听一听发音，再大声读出来。",
-                                    width: min(w * (compact ? 0.36 : 0.36), compact ? 300 : 410),
+                        PlayHeading(title: "读一读",
+                                    subtitle: fed ? "小怪兽吃饱啦，读得真棒！" : "大声读一遍，喂给小怪兽！",
+                                    width: min(w * (compact ? 0.42 : 0.36), compact ? 340 : 430),
                                     compact: compact)
                         Spacer()
                     }
@@ -247,10 +254,42 @@ struct ReadAloudView: View {
                     .padding(.top, compact ? 2 : 8)
 
                     HStack(alignment: .center, spacing: compact ? 16 : 36) {
-                        MonsterAvatar(code: context.family.monsterImage)
-                            .frame(width: compact ? min(w * 0.16, 126) : min(w * 0.24, 280),
-                                   height: compact ? min(w * 0.16, 126) : min(w * 0.24, 280))
-                            .floating(amplitude: 5, duration: 2.1)
+                        ZStack {
+                            // 吃完后冒出的爱心和打勾奖励
+                            if fed {
+                                ForEach(0..<4, id: \.self) { i in
+                                    Image(systemName: i.isMultiple(of: 2) ? "heart.fill" : "star.fill")
+                                        .font(.system(size: compact ? 16 : 24, weight: .bold))
+                                        .foregroundStyle(i.isMultiple(of: 2) ? WMColor.pink.base : WMColor.gold)
+                                        .offset(x: CGFloat(i - 1) * (compact ? 22 : 34),
+                                                y: eatBounce ? (compact ? -54 : -92) : (compact ? 22 : 36))
+                                        .opacity(eatBounce ? 0.15 : 0.95)
+                                        .animation(reduceMotion ? nil : .easeOut(duration: 1.0), value: eatBounce)
+                                }
+                            }
+
+                            MonsterAvatar(code: context.family.monsterImage)
+                                .frame(width: monsterSize, height: monsterSize)
+                                .scaleEffect(eatBounce ? 1.15 : 1.0)
+                                .rotationEffect(.degrees(eatBounce ? -7 : 0))
+                                .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.5), value: eatBounce)
+                                .floating(amplitude: 5, duration: 2.1)
+
+                            if fed {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: compact ? 34 : 50, weight: .heavy))
+                                    .foregroundStyle(WMColor.green.base)
+                                    .background(Circle().fill(.white).padding(3))
+                                    .overlay(Circle().strokeBorder(.white, lineWidth: 3))
+                                    .offset(x: monsterSize * 0.32, y: monsterSize * 0.30)
+                                    .scaleEffect(checkPop ? 1 : 0.2)
+                                    .opacity(checkPop ? 1 : 0)
+                                    .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.55), value: checkPop)
+                                    .accessibilityLabel(Text("读得真棒"))
+                            }
+                        }
+                        .frame(width: compact ? min(w * 0.20, 150) : min(w * 0.27, 320),
+                               height: compact ? min(h * 0.52, 170) : min(h * 0.56, 360))
 
                         DashedCard(padding: compact ? 10 : 20, fill: WMColor.paper.opacity(0.95)) {
                             HStack(spacing: compact ? 14 : 28) {
@@ -325,7 +364,19 @@ struct ReadAloudView: View {
                         VStack(spacing: compact ? 4 : 6) {
                             Button {
                                 Haptic.tap()
-                                Task { await recorder.toggle() }
+                                let wasRecording = recorder.isRecording
+                                if !wasRecording {
+                                    fed = false
+                                    checkPop = false
+                                    eatBounce = false
+                                    showConfetti = false
+                                }
+                                Task {
+                                    await recorder.toggle()
+                                    if wasRecording && !recorder.isRecording {
+                                        feedReward()
+                                    }
+                                }
                             } label: {
                                 ZStack {
                                     Circle().fill(WMColor.purple.shade).offset(y: compact ? 4 : 6)
@@ -348,9 +399,9 @@ struct ReadAloudView: View {
                                 }
                             }
                             .buttonStyle(WMPressStyle())
-                            .accessibilityLabel(Text(recorder.isRecording ? "停止录音" : "跟读录音"))
+                            .accessibilityLabel(Text(recorder.isRecording ? "停止录音" : "读一读"))
 
-                            Text(recorder.isRecording ? "正在听…" : "读一读")
+                            Text(recorder.isRecording ? "正在听…" : (fed ? "再读一遍" : "读一读"))
                                 .font(WMFont.rounded(compact ? 13 : 16, weight: .heavy))
                                 .foregroundStyle(WMColor.purple.base)
                                 .lineLimit(1)
@@ -362,15 +413,27 @@ struct ReadAloudView: View {
 
                         Spacer()
 
-                        NextButton(title: "下一步", compact: compact) {
+                        NextButton(title: context.nextWord == nil ? "完成" : "下一步", compact: compact) {
                             recorder.stop()
-                            router.push(.feed(familyID: familyID, wordID: wordID))
+                            SpeechPlayer.shared.stop()
+                            if let next = context.nextWord {
+                                router.push(.look(familyID: familyID, wordID: next.id))
+                            } else {
+                                router.push(.complete(familyID: familyID))
+                            }
                         }
                         .padding(.top, compact ? 2 : 8)
                     }
                     .padding(.horizontal, compact ? 16 : 44)
                     .padding(.bottom, compact ? 4 : 20)
                     .frame(maxHeight: .infinity, alignment: .bottom)
+
+                    if showConfetti {
+                        ConfettiView()
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                            .zIndex(4)
+                    }
                 }
                 .onAppear {
                     guard !didSpeak else { return }
@@ -379,13 +442,38 @@ struct ReadAloudView: View {
                         SpeechPlayer.shared.speakWord(context.word)
                     }
                 }
-                .onDisappear { recorder.stop() }
+                .onDisappear {
+                    recorder.stop()
+                    SpeechPlayer.shared.stop()
+                }
                 .task(id: "position-\(familyID)-\(wordID)-6") {
                     await state.saveLearningPosition(familyID: familyID, wordID: wordID, stage: 6)
                 }
             }
         } else {
             Text("找不到这个单词")
+        }
+    }
+
+    /// 读完一遍：小怪兽吃掉单词、打勾并撒花奖励。
+    private func feedReward() {
+        guard !fed else { return }
+        withAnimation(.easeIn(duration: 0.15)) {
+            fed = true
+            showConfetti = true
+        }
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.55)) {
+            eatBounce = true
+            checkPop = true
+        }
+        SoundFX.play(SoundFX.success)
+        Haptic.success()
+        SpeechPlayer.shared.speakUI("great_job", fallback: "读得真棒！小怪兽吃饱啦！", delay: 0.5)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.62)) { eatBounce = false }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+            withAnimation(.easeOut(duration: 0.3)) { showConfetti = false }
         }
     }
 }

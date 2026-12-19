@@ -39,9 +39,8 @@ private struct JumpTwiceEffect: ViewModifier {
     }
 }
 
-/// 04 · Spelling：把字母拖进凹槽拼出单词。
-/// 每个单词固定走三遍：前两遍方框里有字母提示，第三遍进入空白挑战。
-/// 已学过的单词重新学习时也完整走这个流程。
+/// 拼一拼：每个单词走两遍——第一遍方框里有字母提示，第二遍空白挑战。
+/// 支持拖动或轻点字母放入，空白挑战可“已经会了，跳过”。
 struct SpellingPlayView: View {
     let familyID: String
     let wordID: String
@@ -67,35 +66,28 @@ struct SpellingPlayView: View {
     @State private var saveFailed = false
     @State private var hintTrigger = 0
     @State private var idleEpoch = 0
+    @State private var guidePulse = false
 
     private var context: PlayWordContext? {
         PlayWordContext(state: state, familyID: familyID, wordID: wordID)
     }
 
-    /// 每次进入学习都固定：第 1、2 遍显示字母提示，第 3 遍空白挑战。
+    /// 优化后固定两遍：第 1 遍提示，第 2 遍空白挑战。
     private var showsLetterHints: Bool {
-        round <= 2
+        round == 1
     }
 
     private var headingTitle: String {
-        switch round {
-        case 1: return "拼一拼"
-        case 2: return "再次拼一拼"
-        default: return "空白挑战"
-        }
+        round == 1 ? "拼一拼" : "空白挑战"
     }
 
     private var headingSubtitle: String {
-        switch round {
-        case 1: return "把字母拖进方框里。"
-        case 2: return "再来一遍，记得更牢！"
-        default: return "没有字母提示了，试着自己拼出来！"
-        }
+        round == 1 ? "把字母拖进方框里，轻点字母也可以。" : "没有字母提示了，试着自己拼出来！"
     }
 
     var body: some View {
         if let context {
-            PlayShell(family: context.family, starsFilled: context.starsFilled, starsTotal: context.starsTotal) { size in
+            PlayShell(family: context.family, starsFilled: context.starsFilled, starsTotal: context.starsTotal, showPause: true) { size in
                 let w = size.width
                 let h = size.height
                 let compact = WMLayout.isPhone || h < 480
@@ -159,11 +151,39 @@ struct SpellingPlayView: View {
                             .zIndex(4)
                     }
 
+                    if round == 2 && !roundCompleted && !saveFailed {
+                        HStack {
+                            Button {
+                                SoundFX.play(SoundFX.tap)
+                                Haptic.tap()
+                                SpeechPlayer.shared.stop()
+                                router.push(.trace(familyID: familyID, wordID: wordID))
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "forward.end.fill")
+                                    Text("已经会了，跳过")
+                                }
+                                .font(WMFont.rounded(compact ? 14 : 18, weight: .heavy))
+                                .foregroundStyle(WMColor.inkSecondary)
+                                .padding(.horizontal, compact ? 12 : 18)
+                                .padding(.vertical, compact ? 8 : 11)
+                                .background(WMColor.paper.opacity(0.92), in: Capsule())
+                                .overlay(Capsule().strokeBorder(WMColor.outline.opacity(0.65), lineWidth: 1.5))
+                            }
+                            .buttonStyle(WMPressStyle())
+                            Spacer()
+                        }
+                        .padding(.horizontal, compact ? 14 : 42)
+                        .padding(.bottom, compact ? 8 : 28)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .zIndex(5)
+                    }
+
                     if roundCompleted || saveFailed {
                         HStack {
                             Spacer()
                             NextButton(title: bottomButtonTitle,
-                                       width: round < 3 && !saveFailed ? 240 : 200,
+                                       width: round < 2 && !saveFailed ? 240 : 200,
                                        compact: compact) {
                                 bottomButtonAction(context: context)
                             }
@@ -180,10 +200,11 @@ struct SpellingPlayView: View {
                 .onAppear {
                     if initializedWordID != wordID {
                         initializedWordID = wordID
-                        round = min(3, max(1, initialRound))
+                        round = min(2, max(1, initialRound))
                         setupRound(context: context)
                     }
                     cardBounce = true
+                    guidePulse = true
                 }
                 .task(id: "\(wordID)-\(round)-\(idleEpoch)") {
                     while !Task.isCancelled {
@@ -209,11 +230,7 @@ struct SpellingPlayView: View {
 
     private var bottomButtonTitle: String {
         if saveFailed { return "再试一次" }
-        switch round {
-        case 1: return "再来一遍吧"
-        case 2: return "开始挑战"
-        default: return "下一步"
-        }
+        return round == 1 ? "开始挑战" : "下一步"
     }
 
     private func bottomButtonAction(context: PlayWordContext) {
@@ -224,10 +241,9 @@ struct SpellingPlayView: View {
             saveRound(context: context)
             return
         }
-        if round < 3 {
-            let nextRound = round + 1
+        if round < 2 {
             withAnimation(.easeInOut(duration: 0.22)) {
-                round = nextRound
+                round = 2
                 setupRound(context: context)
             }
         } else {
@@ -250,16 +266,15 @@ struct SpellingPlayView: View {
         shakeTileID = nil
         hintTrigger = 0
         idleEpoch += 1
+        guidePulse = false
+        DispatchQueue.main.async { guidePulse = true }
         let stage = stageForRound(round)
         Task { await state.saveLearningPosition(familyID: familyID, wordID: wordID, stage: stage) }
     }
 
     private func stageForRound(_ value: Int) -> Int {
-        switch value {
-        case 1: return 2
-        case 2: return 3
-        default: return 4
-        }
+        // 2 = 拼一拼提示遍，4 = 空白挑战（兼容旧版保存的 stage 3/4）
+        value == 1 ? 2 : 4
     }
 
     private func saveRound(context: PlayWordContext) {
@@ -282,11 +297,7 @@ struct SpellingPlayView: View {
                 }
             }
             // 先让字母音和完成音效响完，再播报语音提示，避免几个声音叠在一起听不清
-            if round < 3 {
-                SpeechPlayer.shared.speakUI("spelling_round", fallback: "真棒！再来一遍吧！", delay: 0.8)
-            } else {
-                SpeechPlayer.shared.speakUI("great_job", fallback: "你完成啦！真棒！", delay: 0.8)
-            }
+            SpeechPlayer.shared.speakUI("great_job", fallback: "你完成啦！真棒！", delay: 0.8)
         }
     }
 
@@ -352,6 +363,12 @@ struct SpellingPlayView: View {
                     .accessibilityLabel(Text("听单词发音"))
                 }
 
+                Text("把字母拖到下面的方框里，轻点字母也可以")
+                    .font(WMFont.rounded(compact ? 12 : 15, weight: .heavy))
+                    .foregroundStyle(WMColor.inkSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+
                 Spacer(minLength: 0)
 
                 let totalTiles = model.tiles.count
@@ -361,33 +378,52 @@ struct SpellingPlayView: View {
                     : (columnCount == 4 ? 68 : (columnCount == 3 ? 80 : 96))
                 let columns = Array(repeating: GridItem(.flexible(), spacing: compact ? 8 : 12), count: columnCount)
                 let remaining = model.tiles.filter { !$0.isPlaced }
+                let firstAvailableID = remaining.first?.id
                 LazyVGrid(columns: columns, spacing: compact ? (columnCount == 4 ? 8 : 12) : (columnCount == 4 ? 14 : 20)) {
-                    ForEach(Array(remaining.enumerated()), id: \.element.id) { offset, tile in
-                        let isDragging = dragTileID == tile.id
-                        LetterTile(letter: tile.letter,
-                                   isLifted: isDragging,
-                                   isShaking: shakeTileID == tile.id,
-                                   size: tileSize)
-                            .modifier(JumpTwiceEffect(trigger: hintTrigger, delay: Double(offset) * 0.035))
-                            .scaleEffect(isDragging ? 1.12 : 1.04)
-                            .offset(isDragging ? dragTranslation : .zero)
-                            .zIndex(isDragging ? 20 : 1)
-                            .gesture(
-                                DragGesture(minimumDistance: 4, coordinateSpace: .named("spellRoot"))
-                                    .onChanged { value in
-                                        dragTileID = tile.id
-                                        dragTranslation = value.translation
-                                        hoveredSlot = hitSlot(at: value.location, model: model)
-                                        if hoveredSlot != nil && hoveredSlot != wrongSlot {
-                                            wrongSlot = nil
+                    // 已放好的字母保留空位，不再从字母池里删除，避免剩余字母上移/重叠。
+                    ForEach(Array(model.tiles.enumerated()), id: \.element.id) { offset, tile in
+                        if tile.isPlaced {
+                            Color.clear
+                                .frame(width: tileSize, height: tileSize)
+                        } else {
+                            let isDragging = dragTileID == tile.id
+                            let isGuide = tile.id == firstAvailableID && dragTileID == nil && !roundCompleted
+                            LetterTile(letter: tile.letter,
+                                       isLifted: isDragging,
+                                       isShaking: shakeTileID == tile.id,
+                                       size: tileSize)
+                                .modifier(JumpTwiceEffect(trigger: hintTrigger, delay: Double(offset) * 0.035))
+                                .scaleEffect(isDragging ? 1.12 : (isGuide ? (guidePulse ? 1.09 : 0.98) : 1.04))
+                                .animation(isGuide ? .easeInOut(duration: 0.8).repeatForever(autoreverses: true) : nil, value: guidePulse)
+                                .offset(isDragging ? dragTranslation : .zero)
+                                .zIndex(isDragging ? 20 : 1)
+                                .gesture(
+                                    DragGesture(minimumDistance: 0, coordinateSpace: .named("spellRoot"))
+                                        .onChanged { value in
+                                            let distance = hypot(value.translation.width, value.translation.height)
+                                            guard distance > 4 else { return }
+                                            dragTileID = tile.id
+                                            dragTranslation = value.translation
+                                            hoveredSlot = hitSlot(at: value.location, model: model)
+                                            if hoveredSlot != nil && hoveredSlot != wrongSlot {
+                                                wrongSlot = nil
+                                            }
                                         }
-                                    }
-                                    .onEnded { value in
-                                        finishDrag(tile: tile, at: value.location, model: model)
-                                    }
-                            )
-                            .accessibilityLabel(Text("字母 \(String(tile.letter))"))
-                            .accessibilityHint(Text("拖到对应的方框里"))
+                                        .onEnded { value in
+                                            let distance = hypot(value.translation.width, value.translation.height)
+                                            if dragTileID == nil || distance <= 4 {
+                                                dragTileID = nil
+                                                dragTranslation = .zero
+                                                hoveredSlot = nil
+                                                placeByTap(tile, model: model)
+                                            } else {
+                                                finishDrag(tile: tile, at: value.location, model: model)
+                                            }
+                                        }
+                                )
+                                .accessibilityLabel(Text("字母 \(String(tile.letter))"))
+                                .accessibilityHint(Text("拖到或轻点放入对应的方框里"))
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -407,15 +443,11 @@ struct SpellingPlayView: View {
 
     private func statusText(model: SpellingModel) -> String {
         if roundCompleted {
-            switch round {
-            case 1: return "第一遍完成，再来一遍吧！"
-            case 2: return "第二遍完成，准备空白挑战！"
-            default: return "空白挑战完成，真棒！"
-            }
+            return round == 1 ? "第一遍完成，准备空白挑战！" : "空白挑战完成，真棒！"
         }
         let filledCount = model.filled.compactMap { $0 }.count
         let mode = showsLetterHints ? "提示模式" : "空白挑战"
-        return "第 \(round)/3 遍 · 已拼好 \(filledCount)/\(model.word.letters.count) · \(mode)"
+        return "第 \(round)/2 遍 · 已拼好 \(filledCount)/\(model.word.letters.count) · \(mode)"
     }
 
     private func hitSlot(at point: CGPoint, model: SpellingModel) -> Int? {
@@ -433,20 +465,42 @@ struct SpellingPlayView: View {
         }
         guard let slot = hitSlot(at: point, model: model) else { return }
         if model.drop(tile, intoSlot: slot) {
-            SoundFX.play(SoundFX.pop)
-            Haptic.success()
-            SpeechPlayer.shared.speakLetter(tile.letter)
+            successFeedback(tile: tile)
         } else {
-            SoundFX.play(SoundFX.wrong)
-            Haptic.warning()
-            Task { await state.recordAttempt(wordID: wordID, correct: false, stage: 2) }
-            wrongSlot = slot
-            shakeTileID = tile.id
-            SpeechPlayer.shared.speakUI("try_again", fallback: "再试一次")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                shakeTileID = nil
-                wrongSlot = nil
-            }
+            wrongFeedback(tile: tile, slot: slot)
+        }
+    }
+
+    /// 点击字母时自动放入下一个匹配的空位。
+    private func placeByTap(_ tile: SpellingModel.Tile, model: SpellingModel) {
+        guard dragTileID == nil, model.phase == .spell, !tile.isPlaced else { return }
+        idleEpoch += 1
+        if let slot = model.targetSlot(for: tile.letter), model.drop(tile, intoSlot: slot) {
+            successFeedback(tile: tile)
+        } else {
+            wrongFeedback(tile: tile, slot: nil)
+        }
+    }
+
+    private func successFeedback(tile: SpellingModel.Tile) {
+        SoundFX.play(SoundFX.pop)
+        Haptic.success()
+        SpeechPlayer.shared.speakLetter(tile.letter)
+        // 下一个待拼字母重新开始呼吸提示
+        guidePulse = false
+        DispatchQueue.main.async { guidePulse = true }
+    }
+
+    private func wrongFeedback(tile: SpellingModel.Tile, slot: Int?) {
+        SoundFX.play(SoundFX.wrong)
+        Haptic.warning()
+        Task { await state.recordAttempt(wordID: wordID, correct: false, stage: 2) }
+        wrongSlot = slot
+        shakeTileID = tile.id
+        SpeechPlayer.shared.speakUI("try_again", fallback: "再试一次")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            shakeTileID = nil
+            wrongSlot = nil
         }
     }
 }

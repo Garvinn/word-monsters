@@ -304,9 +304,11 @@ struct PlayTopBar: View {
     let starsFilled: Int
     var showHome = true
     var showLock = true
+    var showPause = false
     var compact = false
     var onHome: () -> Void
     var onLock: () -> Void
+    var onPause: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: compact ? 8 : 14) {
@@ -321,6 +323,13 @@ struct PlayTopBar: View {
                     .frame(height: compact ? 36 : 48)
                     .background(WMColor.paper, in: Capsule())
                     .overlay(Capsule().strokeBorder(WMColor.outline.opacity(0.7), lineWidth: 1.5))
+            }
+            if showPause, let onPause {
+                SceneRoundButton(icon: "pause.fill",
+                                 palette: WMColor.orange,
+                                 diameter: compact ? 38 : 48,
+                                 accessibility: "暂停学习",
+                                 action: onPause)
             }
             Spacer()
             if starsTotal > 0 {

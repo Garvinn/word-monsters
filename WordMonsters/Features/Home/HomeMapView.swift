@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 
 struct HomeMapView: View {
     @Environment(AppState.self) private var state
@@ -517,6 +518,9 @@ struct FamilyWordsView: View {
     @Environment(AppRouter.self) private var router
     @State private var showBreak = false
     @State private var didLoad = false
+    @State private var showMicPrimer = false
+    @State private var pendingWord: Word?
+    @State private var pendingStage: Int = 1
 
     private var family: WordFamily? { state.pack.family(id: familyID) }
 
@@ -600,6 +604,15 @@ struct FamilyWordsView: View {
                         .padding(.bottom, compact ? 4 : 14)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+
+                    if showMicPrimer {
+                        MicPrimerView(compact: compact) {
+                            acknowledgeMicPrimer()
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .transition(.opacity)
+                        .zIndex(6)
+                    }
 
                     if showBreak {
                         BreakTimeView {
@@ -725,22 +738,97 @@ struct FamilyWordsView: View {
             withAnimation(.easeOut(duration: 0.2)) { showBreak = true }
             return
         }
+        // 麦克风授权前置：只在系统尚未询问过时，先向家长/孩子说明一次。
+        if AVAudioApplication.shared.recordPermission == .undetermined {
+            pendingWord = word
+            pendingStage = stage
+            withAnimation(.easeOut(duration: 0.2)) { showMicPrimer = true }
+            return
+        }
+        performStart(word: word, stage: stage)
+    }
+
+    private func acknowledgeMicPrimer() {
+        SoundFX.play(SoundFX.tap)
+        Haptic.tap()
+        let word = pendingWord
+        let stage = pendingStage
+        pendingWord = nil
+        withAnimation(.easeOut(duration: 0.18)) { showMicPrimer = false }
+        Task {
+            if #available(iOS 17.0, *) {
+                _ = await AVAudioApplication.requestRecordPermission()
+            } else {
+                _ = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                    AVAudioSession.sharedInstance().requestRecordPermission { ok in
+                        continuation.resume(returning: ok)
+                    }
+                }
+            }
+            await MainActor.run {
+                if let word {
+                    performStart(word: word, stage: stage)
+                }
+            }
+        }
+    }
+
+    private func performStart(word: Word, stage: Int) {
         state.sessionStars = 0
         switch stage {
-        case 7:
-            router.push(.feed(familyID: familyID, wordID: word.id))
-        case 6:
+        case 7, 6:
             router.push(.read(familyID: familyID, wordID: word.id))
         case 5:
             router.push(.trace(familyID: familyID, wordID: word.id))
-        case 4:
-            router.push(.spell(familyID: familyID, wordID: word.id, round: 3))
-        case 3:
+        case 4, 3:
             router.push(.spell(familyID: familyID, wordID: word.id, round: 2))
         case 2:
             router.push(.spell(familyID: familyID, wordID: word.id, round: 1))
         default:
             router.push(.look(familyID: familyID, wordID: word.id))
+        }
+    }
+}
+
+/// 进入主题前的麦克风说明卡：先解释再触发系统授权，避免孩子朗读中途被打断。
+struct MicPrimerView: View {
+    var compact = false
+    let onAcknowledge: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.38).ignoresSafeArea()
+            VStack(spacing: compact ? 8 : 14) {
+                ZStack {
+                    Circle().fill(WMColor.purple.shade).offset(y: compact ? 3 : 5)
+                    Circle().fill(WMColor.purple.base)
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: compact ? 24 : 34, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: compact ? 52 : 76, height: compact ? 52 : 76)
+                Text("接下来的小游戏要用麦克风\n听你读单词。")
+                    .font(WMFont.rounded(compact ? 20 : 27, weight: .heavy))
+                    .foregroundStyle(WMColor.ink)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(2)
+                Text("点「知道啦」后，系统会问一次，选「允许」就好。")
+                    .font(WMFont.rounded(compact ? 14 : 18, weight: .semibold))
+                    .foregroundStyle(WMColor.inkSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, compact ? 6 : 10)
+                KidButton(title: "知道啦", icon: "checkmark", palette: WMColor.green,
+                          width: compact ? 166 : 210, height: compact ? 44 : 58,
+                          action: onAcknowledge)
+                    .padding(.top, compact ? 2 : 6)
+            }
+            .padding(compact ? 16 : 30)
+            .frame(maxWidth: compact ? 430 : 520)
+            .background(WMColor.paper, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 25, style: .continuous)
+                .strokeBorder(WMColor.purple.base.opacity(0.35), style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
+                .padding(5))
+            .shadow(color: .black.opacity(0.24), radius: 18, y: 9)
         }
     }
 }

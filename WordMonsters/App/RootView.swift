@@ -138,8 +138,7 @@ struct RootView: View {
                 switch route {
                 case "look": router.path = [.look(familyID: family.id, wordID: word.id)]
                 case "spell": router.path = [.spell(familyID: family.id, wordID: word.id, round: Int(debugArg("-wmRound") ?? "1") ?? 1)]
-                case "read": router.path = [.read(familyID: family.id, wordID: word.id)]
-                case "feed": router.path = [.feed(familyID: family.id, wordID: word.id)]
+                case "feed", "read": router.path = [.read(familyID: family.id, wordID: word.id)]
                 case "trace": router.path = [.trace(familyID: family.id, wordID: word.id)]
                 case "complete": router.path = [.complete(familyID: family.id)]
                 case "review": router.path = [.review]
@@ -210,9 +209,6 @@ struct RootView: View {
                 .navigationBarBackButtonHidden(true)
         case .read(let familyID, let wordID):
             ReadAloudView(familyID: familyID, wordID: wordID)
-                .navigationBarBackButtonHidden(true)
-        case .feed(let familyID, let wordID):
-            FeedMonsterView(familyID: familyID, wordID: wordID)
                 .navigationBarBackButtonHidden(true)
         case .complete(let familyID):
             FamilyCompleteView(familyID: familyID)

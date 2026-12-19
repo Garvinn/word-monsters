@@ -9,7 +9,6 @@ enum AppRoute: Hashable {
     case spell(familyID: String, wordID: String, round: Int)
     case trace(familyID: String, wordID: String)
     case read(familyID: String, wordID: String)
-    case feed(familyID: String, wordID: String)
     case complete(familyID: String)
     case review
     case album
@@ -32,6 +31,11 @@ final class AppRouter {
 
     func openHome() {
         path = []
+    }
+
+    /// 暂停学习后回到当前主题的单词列表（保留已保存进度）。
+    func backToFamily(_ familyID: String) {
+        path = [.family(familyID: familyID)]
     }
 
     func reset() {
