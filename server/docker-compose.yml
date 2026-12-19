@@ -1,0 +1,20 @@
+# Word Monsters API：连接宿主机 MySQL（127.0.0.1:3306）中的 wordmonsters 数据库，
+# 使用独立账号 wm_app；API 只监听 127.0.0.1:18081。
+# 通过 nginx 的 https://api.awen.life/wm/ 反向代理对外提供服务。
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      API_ADDR: "127.0.0.1:18081"
+      DB_HOST: "127.0.0.1"
+      DB_PORT: "3306"
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      ALLOW_SIGNUP: ${ALLOW_SIGNUP}
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - ./uploads:/data/uploads
