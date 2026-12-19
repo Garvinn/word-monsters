@@ -716,29 +716,24 @@ struct FamilyWordsView: View {
         }
     }
 
-    /// 优先续上次保存的单词和环节；但已掌握的单词不再作为“开始学习”的目标，
-    /// 会自动继续下一个未学过或学习中的单词。
+    /// “开始学习”的目标：按单词顺序找下一个未学或学习中的单词（状态不是已掌握）；
+    /// 如果保存的学习进度正好属于这个单词，则接着上次的环节继续。
+    /// 只是点进某个单词看看再返回，不会改变“开始学习”的目标。
     private func resumeTarget(_ family: WordFamily) -> (word: Word, stage: Int) {
+        guard let nextWord = family.words.first(where: { (state.progress[$0.id]?.status ?? 0) < 2 }) else {
+            return (family.words[0], 1)
+        }
         if let pos = state.learningPosition,
            pos.familyID == family.id,
-           let word = family.words.first(where: { $0.id == pos.wordID }),
-           (state.progress[word.id]?.status ?? 0) < 2 {
-            return (word, min(7, max(1, pos.stage)))
+           pos.wordID == nextWord.id {
+            return (nextWord, min(7, max(1, pos.stage)))
         }
-        if let unlearned = family.words.first(where: { (state.progress[$0.id]?.status ?? 0) == 0 }) {
-            return (unlearned, 1)
-        }
-        if let learning = family.words.first(where: { (state.progress[$0.id]?.status ?? 0) == 1 }) {
-            return (learning, 1)
-        }
-        return (family.words[0], 1)
+        return (nextWord, 1)
     }
 
     private func start(word: Word, stage: Int) {
         SoundFX.play(SoundFX.tap)
         Haptic.tap()
-        // 点击任意单词时立刻把“继续学习”的目标记到这个单词，返回后再点“开始学习”继续它。
-        state.learningPosition = LearningPosition(familyID: familyID, wordID: word.id, stage: min(7, max(1, stage)))
         if state.isTimeLimitReached {
             withAnimation(.easeOut(duration: 0.2)) { showBreak = true }
             return
