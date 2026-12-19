@@ -201,6 +201,18 @@ public final class SpellingModel {
         return nil
     }
 
+    /// 下一个需要填写的空位（点击模式必须按顺序填写）。
+    public var nextEmptySlot: Int? {
+        filled.firstIndex(where: { $0 == nil })
+    }
+
+    /// 只允许把字母放到下一个空位；字母不匹配时返回 false。
+    @discardableResult
+    public func dropNext(_ tile: Tile) -> Bool {
+        guard let slot = nextEmptySlot else { return false }
+        return drop(tile, intoSlot: slot)
+    }
+
     @discardableResult
     public func drop(_ tile: Tile, intoSlot index: Int) -> Bool {
         guard phase == .spell, filled[index] == nil, word.letters[index] == tile.letter else {

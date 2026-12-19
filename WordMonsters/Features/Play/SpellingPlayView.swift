@@ -7,10 +7,10 @@ private struct SlotRectsKey: PreferenceKey {
     }
 }
 
-/// 字母长时间没有拖动时，上下跳动两下作为提示。
-private struct JumpTwiceEffect: ViewModifier {
+/// 字母长时间没有拖动或点击时，轮到的字母上下跳动一次作为提示。
+private struct JumpOnceEffect: ViewModifier {
     let trigger: Int
-    var delay: Double = 0
+    var enabled: Bool = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var jumpY: CGFloat = 0
 
@@ -18,29 +18,21 @@ private struct JumpTwiceEffect: ViewModifier {
         content
             .offset(y: jumpY)
             .onChange(of: trigger) { _, value in
-                guard value > 0, !reduceMotion else { return }
+                guard enabled, value > 0, !reduceMotion else { return }
                 run()
             }
     }
 
     private func run() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            withAnimation(.easeOut(duration: 0.14)) { jumpY = -15 }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                withAnimation(.easeIn(duration: 0.13)) { jumpY = 0 }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) {
-                    withAnimation(.easeOut(duration: 0.14)) { jumpY = -15 }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                        withAnimation(.easeIn(duration: 0.13)) { jumpY = 0 }
-                    }
-                }
-            }
+        withAnimation(.easeOut(duration: 0.15)) { jumpY = -15 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+            withAnimation(.easeIn(duration: 0.14)) { jumpY = 0 }
         }
     }
 }
 
-/// 拼一拼：每个单词走两遍——第一遍方框里有字母提示，第二遍空白挑战。
-/// 支持拖动或轻点字母放入，空白挑战可“已经会了，跳过”。
+/// 拼一拼：每个单词先走两遍提示模式，再进入空白挑战。
+/// 支持拖动或按顺序轻点字母放入，空白挑战可“已经会了，跳过”。
 struct SpellingPlayView: View {
     let familyID: String
     let wordID: String
@@ -72,17 +64,25 @@ struct SpellingPlayView: View {
         PlayWordContext(state: state, familyID: familyID, wordID: wordID)
     }
 
-    /// 优化后固定两遍：第 1 遍提示，第 2 遍空白挑战。
+    /// 固定三遍：第 1、2 遍提示模式，第 3 遍空白挑战（不论单词之前是否学过）。
     private var showsLetterHints: Bool {
-        round == 1
+        round <= 2
     }
 
     private var headingTitle: String {
-        round == 1 ? "拼一拼" : "空白挑战"
+        switch round {
+        case 1: return "拼一拼"
+        case 2: return "再来一遍"
+        default: return "空白挑战"
+        }
     }
 
     private var headingSubtitle: String {
-        round == 1 ? "把字母拖进方框里，轻点字母也可以。" : "没有字母提示了，试着自己拼出来！"
+        switch round {
+        case 1: return "把字母拖进方框里，轻点字母也可以。"
+        case 2: return "再拼一遍，记得更牢！"
+        default: return "没有字母提示了，试着自己拼出来！"
+        }
     }
 
     var body: some View {
@@ -151,7 +151,7 @@ struct SpellingPlayView: View {
                             .zIndex(4)
                     }
 
-                    if round == 2 && !roundCompleted && !saveFailed {
+                    if round == 3 && !roundCompleted && !saveFailed {
                         HStack {
                             Button {
                                 SoundFX.play(SoundFX.tap)
@@ -183,7 +183,7 @@ struct SpellingPlayView: View {
                         HStack {
                             Spacer()
                             NextButton(title: bottomButtonTitle,
-                                       width: round < 2 && !saveFailed ? 240 : 200,
+                                       width: round < 3 && !saveFailed ? 240 : 200,
                                        compact: compact) {
                                 bottomButtonAction(context: context)
                             }
@@ -200,7 +200,7 @@ struct SpellingPlayView: View {
                 .onAppear {
                     if initializedWordID != wordID {
                         initializedWordID = wordID
-                        round = min(2, max(1, initialRound))
+                        round = min(3, max(1, initialRound))
                         setupRound(context: context)
                     }
                     cardBounce = true
@@ -230,7 +230,11 @@ struct SpellingPlayView: View {
 
     private var bottomButtonTitle: String {
         if saveFailed { return "再试一次" }
-        return round == 1 ? "开始挑战" : "下一步"
+        switch round {
+        case 1: return "再来一遍吧"
+        case 2: return "开始挑战"
+        default: return "下一步"
+        }
     }
 
     private func bottomButtonAction(context: PlayWordContext) {
@@ -241,9 +245,10 @@ struct SpellingPlayView: View {
             saveRound(context: context)
             return
         }
-        if round < 2 {
+        if round < 3 {
+            let nextRound = round + 1
             withAnimation(.easeInOut(duration: 0.22)) {
-                round = 2
+                round = nextRound
                 setupRound(context: context)
             }
         } else {
@@ -252,8 +257,10 @@ struct SpellingPlayView: View {
     }
 
     private func setupRound(context: PlayWordContext) {
-        let distractors: [Character] = ["m", "s", "p", "n", "r"]
-        let distractor = distractors.first { !context.word.letters.contains($0) }
+        // 干扰字母每次随机选取，并且不与当前单词的任何字母重复（忽略大小写）。
+        let alphabet: [Character] = Array("abcdefghijklmnopqrstuvwxyz")
+        let usedLetters = Set(context.word.letters.map { Character(String($0).lowercased()) })
+        let distractor = alphabet.filter { !usedLetters.contains($0) }.randomElement()
         model = SpellingModel(word: context.word, distractor: distractor)
         hasCelebrated = false
         roundCompleted = false
@@ -273,8 +280,8 @@ struct SpellingPlayView: View {
     }
 
     private func stageForRound(_ value: Int) -> Int {
-        // 2 = 拼一拼提示遍，4 = 空白挑战（兼容旧版保存的 stage 3/4）
-        value == 1 ? 2 : 4
+        // 2 = 第 1 遍提示，3 = 第 2 遍提示，4 = 空白挑战
+        min(4, max(2, value + 1))
     }
 
     private func saveRound(context: PlayWordContext) {
@@ -363,7 +370,7 @@ struct SpellingPlayView: View {
                     .accessibilityLabel(Text("听单词发音"))
                 }
 
-                Text("把字母拖到下面的方框里，轻点字母也可以")
+                Text(showsLetterHints ? "把字母拖进方框，轻点字母要按顺序哦" : "没有字母提示了，按顺序点或拖字母试试")
                     .font(WMFont.rounded(compact ? 12 : 15, weight: .heavy))
                     .foregroundStyle(WMColor.inkSecondary)
                     .lineLimit(1)
@@ -377,22 +384,25 @@ struct SpellingPlayView: View {
                     ? (columnCount == 4 ? 54 : (columnCount == 3 ? 64 : 78))
                     : (columnCount == 4 ? 68 : (columnCount == 3 ? 80 : 96))
                 let columns = Array(repeating: GridItem(.flexible(), spacing: compact ? 8 : 12), count: columnCount)
-                let remaining = model.tiles.filter { !$0.isPlaced }
-                let firstAvailableID = remaining.first?.id
+                let nextEmptySlot = model.filled.firstIndex(where: { $0 == nil })
+                let nextNeededLetter = nextEmptySlot.map { model.word.letters[$0] }
+                let nextTileID = nextNeededLetter.flatMap { needed in
+                    model.tiles.first(where: { !$0.isPlaced && $0.letter == needed })?.id
+                }
                 LazyVGrid(columns: columns, spacing: compact ? (columnCount == 4 ? 8 : 12) : (columnCount == 4 ? 14 : 20)) {
                     // 已放好的字母保留空位，不再从字母池里删除，避免剩余字母上移/重叠。
-                    ForEach(Array(model.tiles.enumerated()), id: \.element.id) { offset, tile in
+                    ForEach(model.tiles) { tile in
                         if tile.isPlaced {
                             Color.clear
                                 .frame(width: tileSize, height: tileSize)
                         } else {
                             let isDragging = dragTileID == tile.id
-                            let isGuide = tile.id == firstAvailableID && dragTileID == nil && !roundCompleted
+                            let isGuide = tile.id == nextTileID && dragTileID == nil && !roundCompleted
                             LetterTile(letter: tile.letter,
                                        isLifted: isDragging,
                                        isShaking: shakeTileID == tile.id,
                                        size: tileSize)
-                                .modifier(JumpTwiceEffect(trigger: hintTrigger, delay: Double(offset) * 0.035))
+                                .modifier(JumpOnceEffect(trigger: hintTrigger, enabled: tile.id == nextTileID && !roundCompleted))
                                 .scaleEffect(isDragging ? 1.12 : (isGuide ? (guidePulse ? 1.09 : 0.98) : 1.04))
                                 .animation(isGuide ? .easeInOut(duration: 0.8).repeatForever(autoreverses: true) : nil, value: guidePulse)
                                 .offset(isDragging ? dragTranslation : .zero)
@@ -443,11 +453,15 @@ struct SpellingPlayView: View {
 
     private func statusText(model: SpellingModel) -> String {
         if roundCompleted {
-            return round == 1 ? "第一遍完成，准备空白挑战！" : "空白挑战完成，真棒！"
+            switch round {
+            case 1: return "第一遍完成，再来一遍吧！"
+            case 2: return "第二遍完成，准备空白挑战！"
+            default: return "空白挑战完成，真棒！"
+            }
         }
         let filledCount = model.filled.compactMap { $0 }.count
         let mode = showsLetterHints ? "提示模式" : "空白挑战"
-        return "第 \(round)/2 遍 · 已拼好 \(filledCount)/\(model.word.letters.count) · \(mode)"
+        return "第 \(round)/3 遍 · 已拼好 \(filledCount)/\(model.word.letters.count) · \(mode)"
     }
 
     private func hitSlot(at point: CGPoint, model: SpellingModel) -> Int? {
@@ -471,14 +485,14 @@ struct SpellingPlayView: View {
         }
     }
 
-    /// 点击字母时自动放入下一个匹配的空位。
+    /// 点击模式：只能按单词字母顺序点击，点错会抖动提示并重新计时。
     private func placeByTap(_ tile: SpellingModel.Tile, model: SpellingModel) {
         guard dragTileID == nil, model.phase == .spell, !tile.isPlaced else { return }
         idleEpoch += 1
-        if let slot = model.targetSlot(for: tile.letter), model.drop(tile, intoSlot: slot) {
+        if model.dropNext(tile) {
             successFeedback(tile: tile)
         } else {
-            wrongFeedback(tile: tile, slot: nil)
+            wrongFeedback(tile: tile, slot: model.nextEmptySlot)
         }
     }
 

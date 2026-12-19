@@ -715,11 +715,13 @@ struct FamilyWordsView: View {
         }
     }
 
-    /// 优先续上次保存的单词和环节；没有记录时选未学过的单词。
+    /// 优先续上次保存的单词和环节；但已掌握的单词不再作为“开始学习”的目标，
+    /// 会自动继续下一个未学过或学习中的单词。
     private func resumeTarget(_ family: WordFamily) -> (word: Word, stage: Int) {
         if let pos = state.learningPosition,
            pos.familyID == family.id,
-           let word = family.words.first(where: { $0.id == pos.wordID }) {
+           let word = family.words.first(where: { $0.id == pos.wordID }),
+           (state.progress[word.id]?.status ?? 0) < 2 {
             return (word, min(7, max(1, pos.stage)))
         }
         if let unlearned = family.words.first(where: { (state.progress[$0.id]?.status ?? 0) == 0 }) {
@@ -780,7 +782,9 @@ struct FamilyWordsView: View {
             router.push(.read(familyID: familyID, wordID: word.id))
         case 5:
             router.push(.trace(familyID: familyID, wordID: word.id))
-        case 4, 3:
+        case 4:
+            router.push(.spell(familyID: familyID, wordID: word.id, round: 3))
+        case 3:
             router.push(.spell(familyID: familyID, wordID: word.id, round: 2))
         case 2:
             router.push(.spell(familyID: familyID, wordID: word.id, round: 1))
